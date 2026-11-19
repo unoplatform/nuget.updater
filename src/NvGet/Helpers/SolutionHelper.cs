@@ -212,7 +212,10 @@ namespace NvGet.Helpers
 
 			if(target.HasAnyFlag(FileType.Csproj, FileType.DirectoryProps, FileType.DirectoryTargets, FileType.CentralPackageManagement))
 			{
-				references = document.GetPackageReferences().Concat(document.GetUpdateProperties(updateProperties)).ToArray();
+				references = [
+					.. document.GetPackageReferences(updateProperties),
+					.. document.GetUpdateProperties(updateProperties)
+				];
 			}
 			else if(target.HasFlag(FileType.Nuspec))
 			{

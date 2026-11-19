@@ -210,9 +210,9 @@
       "type": "string",
       "label": "NuGet Updater version",
       "groupName": "updater",
-      "defaultValue": "1.0.0",
+      "defaultValue": "2.*",
       "required": true,
-      "helpMarkDown": "The of the NuGet updater to use. See https://www.nuget.org/packages/unoplatform.nuget.updater.tool for the list of available versions",
+      "helpMarkDown": "The version of the NuGet updater tool (Uno.NuGet.Updater.Tool) to install: an exact version, or a floating one such as 2.* for the latest 2.x release. See https://www.nuget.org/packages/Uno.NuGet.Updater.Tool for the list of available versions",
       "properties": {
         "DisableManageLink": "True"
       }

@@ -50,4 +50,5 @@ User-facing docs in `doc/` should link to the relevant spec with an **absolute G
 
 | Spec | Status |
 |---|---|
-| [property-package-fallback-mappings](property-package-fallback-mappings/spec.md) | Proposed |
+| [property-package-fallback-mappings](property-package-fallback-mappings/spec.md) | Superseded by uno-sdk-property-mappings (shipped in 1.3.1, removed in 2.0) |
+| [uno-sdk-property-mappings](uno-sdk-property-mappings/spec.md) | Implemented (2.0.0) |
