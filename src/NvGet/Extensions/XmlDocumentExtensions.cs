@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NvGet.Entities;
+using NvGet.Helpers;
 using NuGet.Packaging.Core;
 using NuGet.Versioning;
 using Uno.Extensions;
@@ -60,6 +61,15 @@ namespace NvGet.Extensions
 		/// <param name="document"></param>
 		/// <returns>A Dictionary where the key is the id of a package and the value its version.</returns>
 		public static PackageIdentity[] GetPackageReferences(this XmlDocument document)
+			=> document.GetPackageReferences(Array.Empty<(string PropertyName, string PackageId)>());
+
+		/// <summary>
+		/// Retrieves the PackageReferences from the given XmlDocument, without a name-derived reference for the
+		/// properties listed in <paramref name="updateProperties"/>.
+		/// </summary>
+		/// <param name="updateProperties">The <c>--updateProperties=</c> pairs: <see cref="GetUpdateProperties"/>
+		/// reads these properties under their listed package, which is then the only one updating them.</param>
+		internal static PackageIdentity[] GetPackageReferences(this XmlDocument document, ICollection<(string PropertyName, string PackageId)> updateProperties)
 		{
 			var references = new List<PackageIdentity>();
 
@@ -88,28 +98,19 @@ namespace NvGet.Extensions
 				}
 			}
 
-			// find all nodes inside a PropertyGroup node that for which the name is ending by Version
+			// find all nodes inside a PropertyGroup node that for which the name is ending by Version,
+			// except the --updateProperties= ones: they would otherwise be written twice, once for their listed
+			// package and once for the name-derived ID, which the property mappings may resolve to another
+			// package. Matched like GetUpdateProperties finds them (exact name).
 			var propertyGroupVersionReferences = document
 				.SelectElements("PropertyGroup")
 				.SelectMany(pg => pg.SelectNodes("*").OfType<XmlElement>())
-				.Where(e => e.LocalName.EndsWith("Version", StringComparison.OrdinalIgnoreCase));
+				.Where(e => e.LocalName.EndsWith("Version", StringComparison.OrdinalIgnoreCase))
+				.Where(e => !updateProperties.Any(p => string.Equals(p.PropertyName, e.LocalName, StringComparison.Ordinal)));
 
 			foreach(var versionProperty in propertyGroupVersionReferences)
 			{
-				var originalTrimmedName = versionProperty
-					.LocalName
-					.TrimEnd("Version");
-
-				var nameParts =
-					originalTrimmedName
-					.Select((c, i) =>
-						i > 0
-						&& char.IsUpper(c)
-						&& !char.IsUpper(originalTrimmedName[i - 1])
-						? "." + c
-						: c.ToString());
-
-				var packageName = string.Concat(nameParts).ToLowerInvariant();
+				var packageName = VersionPropertyNames.ToPackageId(versionProperty.LocalName);
 
 				if(!string.IsNullOrWhiteSpace(packageName))
 				{
