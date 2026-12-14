@@ -18,7 +18,7 @@ using XmlDocument = Windows.Data.Xml.Dom.XmlDocument;
 using XmlDocument = System.Xml.XmlDocument;
 #endif
 
-[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("NuGet.Updater.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("NvGet.Tests")]
 
 namespace NvGet.Tools.Updater
 {

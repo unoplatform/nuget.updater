@@ -101,7 +101,8 @@ namespace NvGet.Entities
 				return null;
 			}
 
-			var downloadResult = await _downloadResource.Value.DownloadPackage(ct, packageIdentity, downloadLocation, Logger);
+			// Disposed once copied: the result holds the downloaded stream open.
+			using var downloadResult = await _downloadResource.Value.DownloadPackage(ct, packageIdentity, downloadLocation, Logger);
 
 			var localPackagePath = Path.Combine(downloadLocation, $"{packageIdentity}.nupkg");
 

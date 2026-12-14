@@ -9,13 +9,20 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Added
 - Added tool allowing to display package dependencies
 - Built-in property-to-package fallback mappings for Uno legacy base packages (`UnoMaterial` → `Uno.Material.WinUI`, `UnoThemes` → `Uno.Themes.WinUI`, `UnoExtensions` → `Uno.Extensions.Core`). The fallback is gated by a suspicion check (only fires when the standard lookup returns nothing or a version older than the local reference), keeping behavior safe for direct references to legacy IDs. See `specs/property-package-fallback-mappings/spec.md`.
+- Uno.Sdk property mappings: `uno.*` version properties the name lookup can't resolve are mapped through the `versionProperty` field the latest `Uno.Sdk.Private` on the feeds publishes in its `packages.json`, so new Uno.Sdk properties are updated without an updater change. This table wins over the built-in list, which now also covers the current Uno.Sdk properties (`UnoCSharpMarkupVersion`, `UnoCoreLoggingSingletonVersion`, `UnoFontsVersion`, `UnoHotDesignVersion`, `UnoHotTestingVersion`, `UnoLoggingVersion`, `UnoMauiVersion`, `UnoReactorVersion`, `UnoRetargetVersion`, `UnoSettingsVersion`, `UnoAppMcpVersion`) for runs without an Uno.Sdk that has the field, and is frozen. The run log and the run summary say how many mappings were read and from which Uno.Sdk, or why they couldn't be (`Warning:`, also raised as a pipeline warning in an Azure Pipelines job). See `specs/uno-sdk-property-mappings/spec.md`.
 ### Changed
 - Changed code structure to be able to share code between tools
+- A version override on the package a version property is mapped to (built-in list or Uno.Sdk table) now applies to the property when the property is resolved through that package (its name-derived package is missing or older than the property), unless the property's own ID has an override. A plain `UpdatedVersion` is an exact pin. This also covers the 3 legacy rows. The override must be on the package the property is mapped to in that run: when the Uno.Sdk table is read, `UnoExtensionsVersion` maps to `Uno.Extensions.Authentication.WinUI` and `UnoThemesVersion` to `Uno.Material.WinUI` (the first package of their group); when it can't be read, to the built-in list's `Uno.Extensions.Core` and `Uno.Themes.WinUI`.
+- Uno.Sdk properties 1.3 skipped are now updated, to the latest version of the package they map to. Before moving to 1.4, pin a mapped package whose newest build is not the one to use: `UnoLoggingVersion` maps to `Uno.Extensions.Logging.OSLog`, whose newest build (1.9.0-dev.2) is stale older work, so add `{ "PackageId": "Uno.Extensions.Logging.OSLog", "UpdatedVersion": "1.7.0" }` to the version overrides file.
+- A property listed in `--updateProperties=` is only updated through its listed package; the updater no longer also updates it through the package ID derived from its name. When the listed package can't be resolved (for example, filtered out by `--packageAuthor`), the property is left as is.
+- Azure DevOps task: the `nugetUpdaterVersion` help names the right package, `Uno.NuGet.Updater.Tool`, and says a floating version such as `1.*` installs the latest 1.x release. The default stays `1.0.0`.
 ### Fixed
 - Fixed issue where the UWP implementation was not properly checking for files' existence.
 ### Removed
 
-## Version 2.1
+The sections below are the history of nventive's NuGet.Updater, which this tool comes from. Their version numbers are not Uno.NuGet.Updater versions.
+
+## Version 2.1 (nventive NuGet.Updater)
 
 ### Added
 - Added NuGet.Downloader
@@ -37,7 +44,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Removed
 - Removed the "IncludeNuGetOrg" parameter; the NuGet feed must be added to the feeds instead (PackageFeed.NuGetOrg).
 
-## Version 1.0
+## Version 1.0 (nventive NuGet.Updater)
 
 ### Added
 - Added aliases for .Net Core application

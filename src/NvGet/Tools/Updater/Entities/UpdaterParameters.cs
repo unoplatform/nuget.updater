@@ -74,5 +74,36 @@ namespace NvGet.Tools.Updater.Entities
 		/// Gets or sets a value indicating whether to actually write the updates to the files.
 		/// </summary>
 		public bool IsDryRun { get; set; }
+
+		/// <summary>
+		/// Version property → package mappings published by the Uno.Sdk (see <see cref="UnoSdkPropertyMappings"/>).
+		/// Left unset in a real run: they are read from the latest Uno.Sdk.Private on <see cref="Feeds"/> the
+		/// first time a <c>uno.*</c> property can't be resolved by name. Tests set a fixed table.
+		/// </summary>
+		internal UnoSdkPropertyMappings UnoSdkMappings
+		{
+			// Created on first use, like a real load, so LoadedUnoSdkMappings only reports a table the run needed.
+			set => _unoSdkMappings = new Lazy<Task<UnoSdkPropertyMappings>>(() => Task.FromResult(value ?? UnoSdkPropertyMappings.Empty));
+		}
+
+		private Lazy<Task<UnoSdkPropertyMappings>> _unoSdkMappings;
+
+		/// <summary>
+		/// The Uno.Sdk mappings this run read, or <c>null</c> when no reference needed them.
+		/// </summary>
+		internal UnoSdkPropertyMappings LoadedUnoSdkMappings
+			=> _unoSdkMappings is { IsValueCreated: true } mappings && mappings.Value.IsCompletedSuccessfully
+				? mappings.Value.Result
+				: null;
+
+		/// <summary>
+		/// Gets the Uno.Sdk mappings, loading them once per run with <paramref name="loader"/>.
+		/// </summary>
+		/// <remarks>
+		/// The task is shared by every reference of the run, so <paramref name="loader"/> must not depend on
+		/// the cancellation token of the reference that happens to start it, and must not fault.
+		/// </remarks>
+		internal Task<UnoSdkPropertyMappings> GetUnoSdkMappings(Func<Task<UnoSdkPropertyMappings>> loader)
+			=> LazyInitializer.EnsureInitialized(ref _unoSdkMappings, () => new Lazy<Task<UnoSdkPropertyMappings>>(loader)).Value;
 	}
 }

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NvGet.Contracts;
+using NvGet.Tests.Tools.Updater;
 using NvGet.Tools.Tests.Entities;
 using NvGet.Tools.Updater;
 using NvGet.Tools.Updater.Entities;
@@ -95,6 +96,81 @@ namespace NvGet.Tests.Tools
 
 			var updates = logger.GetUpdates();
 			Assert.AreEqual(0, updates.Count());
+		}
+
+		[TestMethod]
+		public async Task Given_PropertyListedInUpdateProperties_OnlyTheListedPackageUpdatesIt()
+		{
+			// UnoLoggingVersion is also scanned by name (uno.logging), which the property mappings resolve
+			// through Uno.Extensions.Logging.OSLog. The --updateProperties= pair names another package: it must
+			// be the only one writing the property.
+			var propsPath = CreatePropsWorkspace("UnoLoggingVersion", "1.6.0");
+
+			var feed = new TestPackageFeed(new Uri("http://localhost"), new Dictionary<string, string[]>
+			{
+				{ "Uno.Extensions.Logging.WebAssembly.Console", new[] { "1.7.0" } },
+				{ "Uno.Extensions.Logging.OSLog", new[] { "1.7.0", "1.9.0-dev.2" } },
+			});
+			var parameters = new UpdaterParameters
+			{
+				SolutionRoot = Path.GetDirectoryName(propsPath),
+				UpdateTarget = FileType.All,
+				TargetVersions = { "dev", "stable" },
+				Feeds = { feed },
+				UpdateProperties = { ("UnoLoggingVersion", "Uno.Extensions.Logging.WebAssembly.Console") },
+				UnoSdkMappings = UnoSdkPropertyMappings.Empty,
+			};
+
+			var logger = new UpdaterLogger(Console.Out);
+			await new NuGetUpdater(parameters, logger).UpdatePackages(CancellationToken.None);
+
+			StringAssert.Contains(File.ReadAllText(propsPath), "<UnoLoggingVersion>1.7.0</UnoLoggingVersion>");
+			Assert.IsFalse(logger.GetUpdates().Any(u => u.PackageId == "uno.logging"), "The name-derived reference must not be updated as well.");
+		}
+
+		[TestMethod]
+		public async Task Given_UnoSdkProperty_ItIsWrittenThroughTheUnoSdkTable()
+		{
+			// The #45 case end to end: uno.csharp.markup is no package, the Uno.Sdk maps the property to
+			// Uno.WinUI.Markup, and the summary file says which Uno.Sdk the mapping came from.
+			var propsPath = CreatePropsWorkspace("UnoCSharpMarkupVersion", "7.0.0-dev.33");
+
+			var feed = new TestPackageFeed(new Uri("http://localhost"), new Dictionary<string, string[]>
+			{
+				{ "Uno.WinUI.Markup", new[] { "7.0.0-dev.33", "7.1.0-dev.5" } },
+			});
+			var parameters = new UpdaterParameters
+			{
+				SolutionRoot = Path.GetDirectoryName(propsPath),
+				UpdateTarget = FileType.All,
+				TargetVersions = { "dev" },
+				Feeds = { feed },
+				UnoSdkMappings = UnoSdkPropertyMappingsTests.CreateMappings("CSharpMarkup", "UnoCSharpMarkupVersion", "Uno.WinUI.Markup", "Uno.Extensions.Markup.Generators"),
+			};
+
+			var summary = new StringWriter();
+			await new NuGetUpdater(parameters, new UpdaterLogger(Console.Out, summary)).UpdatePackages(CancellationToken.None);
+
+			StringAssert.Contains(File.ReadAllText(propsPath), "<UnoCSharpMarkupVersion>7.1.0-dev.5</UnoCSharpMarkupVersion>");
+			StringAssert.Contains(summary.ToString(), "- Uno.Sdk property mappings: 1 from Uno.Sdk.Private test.");
+		}
+
+		/// <summary>
+		/// Creates a workspace whose Directory.Build.props sets <paramref name="property"/>, and returns that file's path.
+		/// </summary>
+		private static string CreatePropsWorkspace(string property, string version)
+		{
+			var root = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString());
+			Directory.CreateDirectory(root);
+			var propsPath = Path.Join(root, "Directory.Build.props");
+			File.WriteAllText(propsPath, $"""
+				<Project>
+					<PropertyGroup>
+						<{property}>{version}</{property}>
+					</PropertyGroup>
+				</Project>
+				""");
+			return propsPath;
 		}
 
 		private static string CreateTempWorkspace(string sourceFolder)

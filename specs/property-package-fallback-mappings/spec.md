@@ -1,7 +1,7 @@
 # Property → Package Fallback Mappings
 
 ## Status
-Proposed — implemented on branch `dev/agzi/property-package-fallback-mappings`.
+Implemented in 1.3.1. In 1.4.0, [uno-sdk-property-mappings](../uno-sdk-property-mappings/spec.md) adds the current Uno.Sdk properties to the list, lets the Uno.Sdk's own table win over it, and freezes it.
 
 ## Summary
 Add a built-in, in-process fallback table that lets the NuGet Updater resolve the latest version of an MSBuild *version property* whose name-derived package ID points at an outdated or deprecated base package on NuGet.org. The fallback is consulted *after* the normal feed lookup and only "wins" when it yields a newer version than the heuristic-derived package. Behavior is purely additive — no public API changes, no breaking changes for existing consumers.
@@ -124,7 +124,7 @@ Excluded by intent:
 - `UnoWinui` — `uno.winui` *is* the modern package (case-insensitive ID match)
 - `UnoResizetizer` / `UnoTemplates` — single-package families, no divergence
 
-When a new property/package divergence is observed in the field, it can be added with a one-test, one-line PR.
+The table is frozen since [`uno-sdk-property-mappings`](../uno-sdk-property-mappings/spec.md): it now only serves Uno.Sdk versions that don't publish the `versionProperty` field, and new properties come from the Uno.Sdk's own `packages.json`, which is consulted first.
 
 ## Compatibility & risk
 
@@ -191,7 +191,7 @@ Cases observed in logs but **out of scope** (different bug class):
 | Various | `*.Bootstrap` skips with `0.0.0.0` | Intentional pins via `useVersionOverrides=` — opt-out by repo design. |
 | Various | `Skipping [X]: no dev version found` | Non-Uno packages correctly filtered by `packageAuthor=` — by design. |
 
-If new property→package mismatches are observed in future canary cycles, they can be added to `WellKnownMappings` with a single dict entry + one test method.
+New property→package mismatches are no longer added to `WellKnownMappings`: the table is frozen, and a property the Uno.Sdk adds is mapped by the `versionProperty` field of its `packages.json` (see [`uno-sdk-property-mappings`](../uno-sdk-property-mappings/spec.md)). A repository-specific mismatch belongs in `--updateProperties=`.
 
 ## Future work (out of scope here)
 

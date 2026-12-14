@@ -130,11 +130,11 @@ The nuget updater supports updating:
 
 ## Property → package resolution
 
-When a version is tracked via an MSBuild property (e.g. `<UnoMaterialVersion>7.0.0-dev.28</UnoMaterialVersion>`), the updater resolves the corresponding NuGet package ID in two complementary ways:
+When a version is tracked via an MSBuild property (e.g. `<UnoMaterialVersion>7.0.0-dev.28</UnoMaterialVersion>`), the updater resolves the corresponding NuGet package ID as follows; the first step that gives a package wins:
 
-1. **Explicit mapping (recommended for repo-specific cases).** Pass a JSON file via `--updateProperties=` listing `(PropertyName, PackageId)` pairs. See the `properties.json` example above. This is the authoritative path — the updater will treat the property's value as the version of the named package and update both in lockstep.
+1. **Explicit mapping (recommended for repo-specific cases).** Pass a JSON file via `--updateProperties=` listing `(PropertyName, PackageId)` pairs. See the `properties.json` example above. This is the authoritative path — the updater will treat the property's value as the version of the named package and update both in lockstep. A property listed there is resolved only through the listed package: steps 2 to 4 don't apply to it, so its derived ID doesn't write it as well.
 
-2. **Name-derivation heuristic.** When no explicit mapping is provided, the updater derives a package ID from the property name by stripping the trailing `Version`, splitting at lowercase→uppercase boundaries, lowercasing, and joining with dots:
+2. **Name-derivation heuristic.** When no explicit mapping is provided, the updater derives a package ID from the property name by stripping the trailing `Version`, splitting before each capital that follows a non-capital, lowercasing, and joining with dots:
 
    | Property | Derived package ID |
    |---|---|
@@ -156,14 +156,31 @@ When a version is tracked via an MSBuild property (e.g. `<UnoMaterialVersion>7.0
 
    If your property uses acronym casing and the derived ID doesn't match a real package, prefer the lowercase-acronym form or use the explicit `--updateProperties=` override above.
 
-3. **Built-in well-known fallback table.** When the derived ID points at an outdated or deprecated base package on NuGet.org, the updater also consults a small built-in table of canonical replacements. The fallback's version is preferred only when it is *newer* than what the derived ID returns. Currently:
+   When the derived ID returns a version at least as new as the property's, it is used. Steps 3 and 4 are only consulted when it returns nothing or an older version; their package's version is then used when it is newer than the derived ID's, or when it is pinned (see below).
+
+3. **Uno.Sdk property mappings (`uno.*` properties only).** For a derived ID starting with `uno.`, the updater reads the `versionProperty` field of each group in the `packages.json` of the latest `Uno.Sdk.Private` on the configured feeds (once per run, the first time it's needed) and looks up the group's first package. New Uno.Sdk properties are therefore handled without an updater change. Only groups of `Uno.*` packages are used. The run log has one line saying how many mappings were read and from which `Uno.Sdk.Private`; when they can't be read, a `Warning:` line gives the reason, and the run goes on with step 4. The same line goes in the run summary (`--outputFile=`), and in an Azure Pipelines job the warning is also raised on the pipeline run. See [`specs/uno-sdk-property-mappings/spec.md`](https://github.com/unoplatform/nuget.updater/blob/main/specs/uno-sdk-property-mappings/spec.md).
+
+4. **Built-in fallback table (frozen).** For properties the Uno.Sdk table doesn't map, the updater consults a small built-in table. It is frozen: it only serves runs where the latest `Uno.Sdk.Private` doesn't publish the `versionProperty` field (or can't be read), and the legacy base packages. A property added to the Uno.Sdk later needs no row here; step 3 resolves it.
 
    | Property fragment | Falls back to | Reason |
    |---|---|---|
    | `UnoMaterial` | `Uno.Material.WinUI` | Legacy `uno.material` (UWP era) is at v5.x; modern consumers reference the WinUI 3 variant. |
    | `UnoThemes` | `Uno.Themes.WinUI` | Legacy `uno.themes` (UWP era) is at v5.x; modern consumers reference the WinUI 3 variant (and `Uno.Simple.WinUI` ships in lockstep). |
    | `UnoExtensions` | `Uno.Extensions.Core` | Legacy umbrella `uno.extensions` is at v2.x; modern consumers reference the `Uno.Extensions.*` family (in lockstep, so `.Core` is a canonical lookup). |
+   | `UnoCSharpMarkup` | `Uno.WinUI.Markup` | `UnoCSharpMarkupVersion` derives to `uno.csharp.markup`, which isn't a package. |
+   | `UnoCoreLoggingSingleton` | `Uno.Core.Extensions.Logging.Singleton` | `UnoCoreLoggingSingletonVersion` derives to `uno.core.logging.singleton`. |
+   | `UnoFonts` | `Uno.Fonts.OpenSans` | `UnoFontsVersion` derives to `uno.fonts`; the `Uno.Fonts.*` packages ship together. |
+   | `UnoHotDesign` | `Uno.UI.HotDesign` | `UnoHotDesignVersion` derives to `uno.hot.design`. |
+   | `UnoHotTesting` | `Uno.HotTesting` | `UnoHotTestingVersion` derives to `uno.hot.testing`. |
+   | `UnoLogging` | `Uno.Extensions.Logging.OSLog` | `UnoLoggingVersion` derives to `uno.logging`. |
+   | `UnoMaui` | `Uno.Maui.Embedding` | `UnoMauiVersion` derives to `uno.maui`. |
+   | `UnoReactor` | `Uno.Microsoft.UI.Reactor` | `UnoReactorVersion` derives to `uno.reactor`. |
+   | `UnoRetarget` | `Uno.WinUI.Retarget` | `UnoRetargetVersion` derives to `uno.retarget`. |
+   | `UnoSettings` | `Uno.Settings.DevServer` | `UnoSettingsVersion` derives to `uno.settings`. |
+   | `UnoAppMcp` | `Uno.UI.App.Mcp` | `UnoAppMcpVersion` derives to `uno.app.mcp`. |
 
-   No flag is required to enable the fallback table. If you need behavior that differs from these defaults for a specific repository, use `--updateProperties=` to declare the explicit `(PropertyName, PackageId)` you want.
+Steps 3 and 4 need no flag. To get a different package for a property in a specific repository, declare the `(PropertyName, PackageId)` you want with `--updateProperties=` (step 1).
+
+A version override (`--versionOverrides`) on the package a property is mapped to in step 3 or 4 also applies to the property when steps 3 and 4 are consulted (the derived ID returns nothing or an older version), unless the property's own derived ID has one. A plain `"UpdatedVersion"` is an exact pin, not a cap: `{ "PackageId": "Uno.Extensions.Logging.OSLog", "UpdatedVersion": "1.7.0" }` sets `UnoLoggingVersion` to 1.7.0. The override must name the package the property is mapped to in that run: when the Uno.Sdk table is read, `UnoExtensionsVersion` maps to `Uno.Extensions.Authentication.WinUI` and `UnoThemesVersion` to `Uno.Material.WinUI`; when it can't be read, to the built-in list's `Uno.Extensions.Core` and `Uno.Themes.WinUI`.
 
 See [`specs/property-package-fallback-mappings/spec.md`](https://github.com/unoplatform/nuget.updater/blob/main/specs/property-package-fallback-mappings/spec.md) for the full design rationale and rollout plan. (Absolute link so the reference resolves from both the repo and a rendered docs site, since the `specs/` folder lives outside the docfx tree.)
