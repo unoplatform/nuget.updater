@@ -107,7 +107,10 @@ namespace NvGet.Tools.Updater
 		internal async Task<UpdaterPackage[]> GetPackages(CancellationToken ct)
 		{
 			var packages = new List<UpdaterPackage>();
-			var references = await SolutionHelper.GetPackageReferences(ct, _parameters.SolutionRoot, _parameters.ExcludedPaths, _parameters.UpdateTarget, _log, _parameters.UpdateProperties);
+			var (references, propertyReaders) = await SolutionHelper.GetPackageReferencesAndPropertyReaders(ct, _parameters.SolutionRoot, _parameters.ExcludedPaths, _parameters.UpdateTarget, _log, _parameters.UpdateProperties);
+
+			// The last source of property mappings: the package the repository's own references read a property for.
+			_parameters.PropertyReaders = PropertyReaderMappings.Create(propertyReaders);
 
 			_log.Write($"Found {references.Length} references");
 

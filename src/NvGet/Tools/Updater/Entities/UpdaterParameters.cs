@@ -105,5 +105,12 @@ namespace NvGet.Tools.Updater.Entities
 		/// </remarks>
 		internal Task<UnoSdkPropertyMappings> GetUnoSdkMappings(Func<Task<UnoSdkPropertyMappings>> loader)
 			=> LazyInitializer.EnsureInitialized(ref _unoSdkMappings, () => new Lazy<Task<UnoSdkPropertyMappings>>(loader)).Value;
+
+		/// <summary>
+		/// The packages the repository's own references read each version property for
+		/// (<c>Version="$(Name)"</c>, see <see cref="PropertyReaderMappings"/>). Set by the run from the files it
+		/// scans; <c>null</c> when nothing set it, which maps no property.
+		/// </summary>
+		internal PropertyReaderMappings PropertyReaders { get; set; }
 	}
 }

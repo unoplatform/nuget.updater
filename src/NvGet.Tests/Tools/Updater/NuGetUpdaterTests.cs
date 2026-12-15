@@ -155,6 +155,86 @@ namespace NvGet.Tests.Tools
 			StringAssert.Contains(summary.ToString(), "- Uno.Sdk property mappings: 1 from Uno.Sdk.Private test.");
 		}
 
+		[TestMethod]
+		public async Task Given_PropertyReadByOnePackageInAnotherFile_ItIsWrittenThroughThatPackage()
+		{
+			// The Uno.Themes case: Directory.Build.props sets the property, Directory.Packages.props reads it for
+			// Uno.XamlMerge.Task. The name-derived ID (_.uno_.xaml.merge_.task_) is no package, so the property was
+			// skipped; the reference that reads it says which package to look up.
+			var propsPath = CreatePropsWorkspace("_Uno_XamlMerge_Task_Version", "1.32.0-dev.61");
+			var packagesPath = CreatePackagesProps(propsPath, "Uno.XamlMerge.Task", "_Uno_XamlMerge_Task_Version");
+
+			var feed = new TestPackageFeed(new Uri("http://localhost"), new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+			{
+				{ "Uno.XamlMerge.Task", new[] { "1.32.0-dev.61", "1.34.0-dev.3" } },
+			});
+			var parameters = new UpdaterParameters
+			{
+				SolutionRoot = Path.GetDirectoryName(propsPath),
+				UpdateTarget = FileType.All,
+				TargetVersions = { "dev" },
+				Feeds = { feed },
+				UnoSdkMappings = UnoSdkPropertyMappings.Empty,
+			};
+
+			var logger = new UpdaterLogger(Console.Out);
+			await new NuGetUpdater(parameters, logger).UpdatePackages(CancellationToken.None);
+
+			StringAssert.Contains(File.ReadAllText(propsPath), "<_Uno_XamlMerge_Task_Version>1.34.0-dev.3</_Uno_XamlMerge_Task_Version>");
+			StringAssert.Contains(File.ReadAllText(packagesPath), "Version=\"$(_Uno_XamlMerge_Task_Version)\"", "The reference keeps reading the property.");
+			CollectionAssert.AreEqual(
+				new[] { "_.uno_.xaml.merge_.task_" },
+				logger.GetUpdates().Where(u => !u.IsIgnored).Select(u => u.PackageId).Distinct().ToArray(),
+				"Only the property is updated, not the reference that reads it.");
+		}
+
+		[TestMethod]
+		public async Task Given_PropertyListedInUpdateProperties_TheReaderDoesNotWriteItAgain()
+		{
+			// The --updateProperties= pair names the package the property follows; the reference that reads it must
+			// not add a second write.
+			var propsPath = CreatePropsWorkspace("_Uno_XamlMerge_Task_Version", "1.32.0-dev.61");
+			CreatePackagesProps(propsPath, "Uno.XamlMerge.Task", "_Uno_XamlMerge_Task_Version");
+
+			var feed = new TestPackageFeed(new Uri("http://localhost"), new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+			{
+				{ "Uno.XamlMerge.Task", new[] { "1.34.0-dev.3" } },
+				{ "Uno.XamlMerge.Listed", new[] { "1.33.0-dev.2" } },
+			});
+			var parameters = new UpdaterParameters
+			{
+				SolutionRoot = Path.GetDirectoryName(propsPath),
+				UpdateTarget = FileType.All,
+				TargetVersions = { "dev" },
+				Feeds = { feed },
+				UpdateProperties = { ("_Uno_XamlMerge_Task_Version", "Uno.XamlMerge.Listed") },
+				UnoSdkMappings = UnoSdkPropertyMappings.Empty,
+			};
+
+			var logger = new UpdaterLogger(Console.Out);
+			await new NuGetUpdater(parameters, logger).UpdatePackages(CancellationToken.None);
+
+			StringAssert.Contains(File.ReadAllText(propsPath), "<_Uno_XamlMerge_Task_Version>1.33.0-dev.2</_Uno_XamlMerge_Task_Version>");
+			Assert.IsFalse(logger.GetUpdates().Any(u => u.PackageId == "_.uno_.xaml.merge_.task_"), "The name-derived reference must not be updated as well.");
+		}
+
+		/// <summary>
+		/// Adds a Directory.Packages.props next to <paramref name="propsPath"/> whose <paramref name="packageId"/>
+		/// reads its version from <paramref name="property"/>, and returns that file's path.
+		/// </summary>
+		private static string CreatePackagesProps(string propsPath, string packageId, string property)
+		{
+			var packagesPath = Path.Join(Path.GetDirectoryName(propsPath), "Directory.Packages.props");
+			File.WriteAllText(packagesPath, $"""
+				<Project>
+					<ItemGroup>
+						<PackageVersion Include="{packageId}" Version="$({property})" />
+					</ItemGroup>
+				</Project>
+				""");
+			return packagesPath;
+		}
+
 		/// <summary>
 		/// Creates a workspace whose Directory.Build.props sets <paramref name="property"/>, and returns that file's path.
 		/// </summary>

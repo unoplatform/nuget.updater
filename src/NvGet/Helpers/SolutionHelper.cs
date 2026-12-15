@@ -29,18 +29,42 @@ namespace NvGet.Helpers
 			ILogger log,
 			ICollection<(string PropertyName, string PackageId)>? updateProperties = default
 		)
+			=> (await GetPackageReferencesAndPropertyReaders(ct, solutionPath, pathExclusions, fileType, log, updateProperties)).References;
+
+		/// <summary>
+		/// Retrieves the package references like <see cref="GetPackageReferences"/>, and the version properties the
+		/// package references of the same files read (<c>Version="$(Name)"</c>, see
+		/// <see cref="XmlDocumentExtensions.GetVersionPropertyReaders"/>), across all the files: a property is
+		/// often set in one file and read in another.
+		/// </summary>
+		internal static async Task<(PackageReference[] References, (string PropertyName, string PackageId)[] PropertyReaders)> GetPackageReferencesAndPropertyReaders(
+			CancellationToken ct,
+			string solutionPath,
+			ICollection<string> pathExclusions,
+			FileType fileType,
+			ILogger log,
+			ICollection<(string PropertyName, string PackageId)>? updateProperties = default
+		)
 		{
 			updateProperties ??= Array.Empty<(string PropertyName, string PackageId)>();
 
 			log.LogInformation($"Retrieving references from files in {solutionPath}");
 
 			var packages = new List<PackageReference>();
+			var propertyReaders = new List<(string PropertyName, string PackageId)>();
+
+			async Task AddFileReferences(string file, FileType target)
+			{
+				var (references, readers) = await GetFileReferences(ct, file, target, updateProperties);
+				packages.AddRange(references);
+				propertyReaders.AddRange(readers);
+			}
 
 			if(fileType.HasFlag(FileType.Csproj))
 			{
 				foreach(var f in await GetProjectFiles(ct, solutionPath, pathExclusions, log))
 				{
-					packages.AddRange(await GetFileReferences(ct, f, FileType.Csproj, updateProperties));
+					await AddFileReferences(f, FileType.Csproj);
 				}
 			}
 
@@ -50,7 +74,7 @@ namespace NvGet.Helpers
 
 				foreach(var file in await GetDirectoryFiles(ct, solutionPath, pathExclusions, currentTarget, log))
 				{
-					packages.AddRange(await GetFileReferences(ct, file, currentTarget, updateProperties));
+					await AddFileReferences(file, currentTarget);
 				}
 			}
 
@@ -60,7 +84,7 @@ namespace NvGet.Helpers
 
 				foreach(var file in await GetDirectoryFiles(ct, solutionPath, pathExclusions, currentTarget, log))
 				{
-					packages.AddRange(await GetFileReferences(ct, file, currentTarget, updateProperties));
+					await AddFileReferences(file, currentTarget);
 				}
 			}
 
@@ -70,7 +94,7 @@ namespace NvGet.Helpers
 
 				foreach(var file in await GetDirectoryFiles(ct, solutionPath, pathExclusions, currentTarget, log))
 				{
-					packages.AddRange(await GetFileReferences(ct, file, currentTarget, updateProperties));
+					await AddFileReferences(file, currentTarget);
 				}
 			}
 
@@ -88,17 +112,19 @@ namespace NvGet.Helpers
 			{
 				foreach(var f in await GetNuspecFiles(ct, solutionPath, pathExclusions, log))
 				{
-					packages.AddRange(await GetFileReferences(ct, f, FileType.Nuspec, updateProperties));
+					await AddFileReferences(f, FileType.Nuspec);
 				}
 			}
 
-			return packages
+			var groupedPackages = packages
 				.GroupBy(p => p.Identity)
 				.Select(g => new PackageReference(
 					g.Key,
 					g.SelectMany(p => p.Files).GroupBy(f => f.Key).ToDictionary(f => f.Key, f => f.SelectMany(x => x.Value).Distinct().ToArray())
 				))
 				.ToArray();
+
+			return (groupedPackages, propertyReaders.ToArray());
 		}
 
 		private static async Task<string[]> GetProjectFiles(CancellationToken ct, string solutionPath, ICollection<string> excludedPaths, ILogger log)
@@ -200,15 +226,16 @@ namespace NvGet.Helpers
 			return files;
 		}
 
-		private static async Task<PackageReference[]> GetFileReferences(CancellationToken ct, string file, FileType target, ICollection<(string PropertyName, string PackageId)> updateProperties)
+		private static async Task<(PackageReference[] References, (string PropertyName, string PackageId)[] PropertyReaders)> GetFileReferences(CancellationToken ct, string file, FileType target, ICollection<(string PropertyName, string PackageId)> updateProperties)
 		{
 			if(file.IsNullOrEmpty())
 			{
-				return Array.Empty<PackageReference>();
+				return (Array.Empty<PackageReference>(), Array.Empty<(string PropertyName, string PackageId)>());
 			}
 
 			var document = await file.LoadDocument(ct);
 			var references = Array.Empty<PackageIdentity>();
+			var propertyReaders = Array.Empty<(string PropertyName, string PackageId)>();
 
 			if(target.HasAnyFlag(FileType.Csproj, FileType.DirectoryProps, FileType.DirectoryTargets, FileType.CentralPackageManagement))
 			{
@@ -216,16 +243,19 @@ namespace NvGet.Helpers
 					.. document.GetPackageReferences(updateProperties),
 					.. document.GetUpdateProperties(updateProperties)
 				];
+				propertyReaders = document.GetVersionPropertyReaders();
 			}
 			else if(target.HasFlag(FileType.Nuspec))
 			{
 				references = document.GetDependencies();
 			}
 
-			return references
+			var fileReferences = references
 				.GroupBy(r => r.Id)
 				.Select(g => new PackageReference(g.Key, new NuGetVersion(g.FirstOrDefault().Version), file, target))
 				.ToArray();
+
+			return (fileReferences, propertyReaders);
 		}
 
 		private static async Task<PackageReference[]> GetGlobalJsonFileReferences(CancellationToken ct, string file, FileType target, ICollection<(string PropertyName, string PackageId)> updateProperties)
