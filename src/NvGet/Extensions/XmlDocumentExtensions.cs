@@ -127,6 +127,57 @@ namespace NvGet.Extensions
 		}
 
 		/// <summary>
+		/// Finds the version properties the package references of the given XmlDocument read: a
+		/// <c>PackageReference</c>, <c>PackageVersion</c> or <c>DotNetCliToolReference</c> whose whole version is
+		/// <c>$(Name)</c>, as in <c>&lt;PackageVersion Include="Uno.XamlMerge.Task" Version="$(_Uno_XamlMerge_Task_Version)" /&gt;</c>.
+		/// </summary>
+		/// <returns>The property name and the package ID of each such reference.</returns>
+		internal static (string PropertyName, string PackageId)[] GetVersionPropertyReaders(this XmlDocument document)
+		{
+			var readers = new List<(string PropertyName, string PackageId)>();
+
+			var references = document.SelectElements("PackageReference")
+				.Concat(document.SelectElements("DotNetCliToolReference"))
+				.Concat(document.SelectElements("PackageVersion"));
+
+			foreach(var reference in references)
+			{
+				// A Remove item reads no version.
+				var packageId = new[] { "Include", "Update" }
+					.Select(reference.GetAttribute)
+					.FirstOrDefault(x => !string.IsNullOrEmpty(x))
+					?.Trim();
+
+				var version = reference.GetAttribute("Version");
+				if(string.IsNullOrEmpty(version))
+				{
+					version = reference.SelectNode("Version")?.InnerText;
+				}
+
+				if(packageId is not null
+					&& PlainPackageId.IsMatch(packageId)
+					&& version is not null
+					&& WholePropertyReference.Match(version.Trim()) is { Success: true } match)
+				{
+					readers.Add((match.Groups["name"].Value, packageId));
+				}
+			}
+
+			return readers.ToArray();
+		}
+
+		// A version made of one property only. A range ([$(Name)]) or a composed value ($(Major).$(Minor)) doesn't
+		// tell which version the property holds.
+		private static readonly System.Text.RegularExpressions.Regex WholePropertyReference = new System.Text.RegularExpressions.Regex(
+			@"^\$\((?<name>[A-Za-z_][A-Za-z0-9_\-]*)\)$",
+			System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+		// One package ID, not a list (A;B), an item transform (@(Items)) or a property ($(Id)).
+		private static readonly System.Text.RegularExpressions.Regex PlainPackageId = new System.Text.RegularExpressions.Regex(
+			@"^[A-Za-z0-9_][A-Za-z0-9_.\-]*$",
+			System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+		/// <summary>
 		/// Retrieves the dependency elements from the given XmlDocument. If a package is present multiple time, only the first version will be returned.
 		/// </summary>
 		/// <param name="document"></param>

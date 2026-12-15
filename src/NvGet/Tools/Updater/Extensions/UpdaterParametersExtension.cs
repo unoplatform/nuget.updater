@@ -131,12 +131,15 @@ namespace NvGet.Tools.Updater.Extensions
 			//
 			// Users who need explicit, non-fallback property→package mappings should use --updateProperties=.
 			//
-			// Two sources, in this order (the first that maps the property wins):
+			// Three sources, in this order (the first that maps the property wins):
 			//  1. UnoSdkPropertyMappings: the property names the latest Uno.Sdk.Private publishes in its
 			//     packages.json (uno.* IDs only), so properties added to the Uno.Sdk later resolve without an
 			//     updater change.
 			//  2. PropertyPackageMappings: the frozen built-in list, for what the Uno.Sdk table doesn't map
 			//     (Uno.Sdk versions without the versionProperty field, legacy base packages).
+			//  3. PropertyReaderMappings: the package the repository's own reference reads the property for
+			//     (<PackageVersion Include="Uno.XamlMerge.Task" Version="$(_Uno_XamlMerge_Task_Version)" />), when
+			//     exactly one package reads it.
 			var standardIsSuspicious = result == null || reference.Identity.Version > result.Version;
 			if(standardIsSuspicious && await FindPropertyMapping(parameters, ct, reference.Identity.Id) is { } mapping)
 			{
@@ -156,7 +159,7 @@ namespace NvGet.Tools.Updater.Extensions
 
 		/// <summary>
 		/// Finds the package a property-derived reference ID stands for: the Uno.Sdk's table first, then the
-		/// built-in list.
+		/// built-in list, then the package the repository's own reference reads the property for.
 		/// </summary>
 		private static async Task<(string PackageId, string Reason, string Source)?> FindPropertyMapping(
 			UpdaterParameters parameters,
@@ -182,6 +185,22 @@ namespace NvGet.Tools.Updater.Extensions
 			if(PropertyPackageMappings.TryGetFallbackMapping(ConvertPackageIdToPropertyFragment(referenceId), out var builtInPackageId, out var builtInReason))
 			{
 				return (builtInPackageId, builtInReason, "built-in list");
+			}
+
+			// Last: the package the repository's own reference reads the property for (Version="$(Name)"). It comes
+			// after the two tables so that a property they map keeps its package; it only maps properties that would
+			// otherwise be skipped. Like the Uno.Sdk table, it only applies to a property's ID, which is all
+			// lowercase: a package reference (Uno.ShowMeTheXAML) keeps its casing.
+			if(!referenceId.Any(char.IsUpper)
+				&& parameters.PropertyReaders?.TryGetReaders(referenceId, out var readProperty, out var readerPackageIds) == true)
+			{
+				if(readerPackageIds.Count == 1)
+				{
+					return (readerPackageIds[0], $"{readProperty} is the version the {readerPackageIds[0]} reference reads.", "the repository's references");
+				}
+
+				// Several packages read the property: none of them can say alone which version it holds.
+				PackageFeed.Logger.LogInformation($"No property mapping for {referenceId}: {readProperty} is the version of several references ({string.Join(", ", readerPackageIds)}).");
 			}
 
 			return null;

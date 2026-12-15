@@ -19,7 +19,9 @@ namespace NvGet.Helpers
 		/// <c>PropertyGroup</c>. When the guessed package doesn't exist or is older than the property, the
 		/// updater falls back to the Uno.Sdk's own manifest (<c>UnoSdkPropertyMappings</c>, keyed by the ID this
 		/// method produces), then to <c>PropertyPackageMappings</c> (keyed by the property name without
-		/// "Version", compared case-insensitively, which this ID matches once its dots are removed).
+		/// "Version", compared case-insensitively, which this ID matches once its dots are removed), then to the
+		/// package the repository's own reference reads the property for (<c>PropertyReaderMappings</c>, found
+		/// the same way).
 		/// </remarks>
 		internal static string ToPackageId(string versionPropertyName)
 		{
